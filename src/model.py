@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pymc as pm
 
-from data import load
+from data import ROOT, current_season, load
 
 TEST_SEASON = 2025  # features from 2025, target is 2026
 SHRINK_PA = [50, 100, 200, 300, 500, 800]
@@ -75,6 +75,24 @@ def bayes(train, test, features, k):
     return test.lg_iso.to_numpy()[:, None] + draws + effect + rng.normal(0, sigma)
 
 
+def pick_shrinkage(frame):
+    return min(SHRINK_PA, key=lambda k: score("", frame.next_iso, shrunk_iso(frame, k), frame.next_pa)["rmse"])
+
+
+def project(pairs, season=2026, pa=500):
+    """Refit on every pair and project the following season, assuming `pa` plate appearances."""
+    now = current_season(season).assign(next_pa=pa)
+    k = pick_shrinkage(pairs)
+    with_speed = bayes(pairs, now, ["shrunk", "age", "bat_speed"], k)
+    without = bayes(pairs, now, ["shrunk", "age"], k)
+    return now[["player_id", "name", "age", "pa", "iso", "bat_speed"]].assign(
+        projected_iso=with_speed.mean(axis=1),
+        low_80=np.quantile(with_speed, 0.1, axis=1),
+        high_80=np.quantile(with_speed, 0.9, axis=1),
+        without_bat_speed=without.mean(axis=1),
+    )
+
+
 def main():
     pairs = load()
     train = pairs[pairs.season < TEST_SEASON]
@@ -82,7 +100,7 @@ def main():
     print(f"train rows: {len(train)}, test rows: {len(test)}")
 
     # Shrinkage strength is chosen on training seasons, never on the test season.
-    k = min(SHRINK_PA, key=lambda k: score("", train.next_iso, shrunk_iso(train, k), train.next_pa)["rmse"])
+    k = pick_shrinkage(train)
     print("shrinkage PA:", k)
 
     truth, weight = test.next_iso.to_numpy(), test.next_pa.to_numpy()
@@ -103,6 +121,11 @@ def main():
     print("\n", pd.DataFrame(results).round(4).to_string(index=False))
     low, mid, high = rmse_gain(truth, predictions["bayes"], predictions["bayes + bat speed"], weight)
     print(f"\nRMSE gain from bat speed: {mid:.4f} (95% bootstrap interval {low:.4f} to {high:.4f})")
+
+    out = ROOT / "results"
+    pd.DataFrame(results).round(5).to_csv(out / "scores.csv", index=False)
+    test.assign(shrunk=shrunk_iso(test, k), **predictions).round(5).to_csv(out / "test_predictions.csv", index=False)
+    project(pairs).round(4).to_csv(out / "projections_2027.csv", index=False)
 
 
 if __name__ == "__main__":
