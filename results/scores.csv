@@ -1,0 +1,6 @@
+model,rmse,mae,coverage_80
+league average,0.05006,0.0403,
+last season ISO,0.05028,0.03834,
+shrunk ISO,0.04192,0.03278,
+bayes,0.04192,0.03207,0.83853
+bayes + bat speed,0.03958,0.03063,0.83286
