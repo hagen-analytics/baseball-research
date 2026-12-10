@@ -28,3 +28,8 @@ Triple-A contact was much louder: 52.8% hard-hit rate and 15.3% barrel rate.
 ## Uncertainty
 
 One MLB season, and defensive metrics are noisy over a single year.
+
+## 2027 power projection
+
+The [bat speed model](../README.md) projects a .144 ISO for 2027 (80% interval .094 to .196), close to
+the .148 Benge posted in 2026. At 71.0 mph, bat speed neither raises nor lowers the outlook much.
