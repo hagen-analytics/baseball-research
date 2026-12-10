@@ -1,62 +1,125 @@
-# Baseball research
+# Does bat speed improve power projection?
 
-Public player-evaluation research by Joshua Hagen.
+[![tests](https://github.com/hagen-analytics/baseball-research/actions/workflows/tests.yml/badge.svg)](https://github.com/hagen-analytics/baseball-research/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![Data](https://img.shields.io/badge/data-Statcast%202023--2026-lightgrey)
 
-## 1. Does bat speed improve next-season power projection?
+**Yes, modestly.** Adding Statcast bat speed to a model that already knows a hitter's past power and
+age cut error on next-season isolated power (ISO) by about 5% in a held-out season.
 
-**Question.** Given a hitter's season, does bat tracking tell us anything about next season's isolated
-power (ISO) that past ISO and age do not?
+By Joshua Hagen · [Player evaluation: Carson Benge](reports/carson-benge-2026.md)
 
-**Answer.** Yes, modestly. Adding bat speed to a model that already knows past ISO and age lowered
-held-out error from .0419 to .0396 RMSE, about 5% (95% bootstrap interval for the gain: .0008 to .0040).
+## Why it matters
 
-**Results** (2025 features predicting 2026 ISO, 353 hitters, errors weighted by 2026 PA)
+Past power is noisy. If a physical measurement adds information the stat line does not, it can change
+which hitters a club expects to gain or lose power.
+
+## Results
+
+Trained on 2023→2024 and 2024→2025. Tested once on 2025→2026 (353 hitters, errors weighted by 2026 PA).
+
+![Projection error by model](results/figures/model_error.png)
 
 | Model | RMSE | MAE | 80% interval coverage |
 |---|---|---|---|
 | League average | .0501 | .0403 | |
-| Last season ISO | .0503 | .0383 | |
+| Last season's ISO | .0503 | .0383 | |
 | Shrunk ISO (300 PA) | .0419 | .0328 | |
 | Bayesian: shrunk ISO + age | .0419 | .0321 | 84% |
-| Bayesian: shrunk ISO + age + bat speed | .0396 | .0306 | 83% |
+| **Bayesian: shrunk ISO + age + bat speed** | **.0396** | **.0306** | **83%** |
 
-**What it means**
-- Shrinkage does most of the work: raw last-season ISO is no better by RMSE than guessing league average.
-- Without bat speed, the Bayesian model is no more accurate than simple shrinkage on RMSE.
-- One standard deviation of bat speed is worth about .016 of next-season ISO, holding past ISO and age fixed.
-- Intervals are slightly wide (83-84% coverage against a nominal 80%).
+The gain from bat speed is .0023 RMSE (95% bootstrap interval .0008 to .0040).
 
-Full output: `results/model_output.txt`.
+![Projection miss by bat speed](results/figures/bat_speed_signal.png)
 
-**Data.** Baseball Savant season leaderboards, 2023-2026. Bat tracking starts partway through 2023,
-so that season's bat speed rests on a partial sample. Raw data is not committed.
+**Takeaways**
+- Shrinkage does most of the work. Raw last-season ISO is no better by RMSE than guessing league average.
+- Without bat speed, the Bayesian model does not beat simple shrinkage on RMSE.
+- Slower swingers tended to fall short of their shrunk-ISO projection. The fastest fifth did not
+  beat it by more than the group just below.
 
-**Method**
-- SQL (SQLite) builds season-to-next-season pairs: `sql/season_pairs.sql`.
-- Time-ordered test: train on 2023→2024 and 2024→2025, test once on 2025→2026.
-- Baselines: league average, last year's ISO, and ISO shrunk toward league average by playing time.
-- Bayesian hierarchical regression (PyMC) with a player effect and noise that shrinks as next-season
-  plate appearances grow, fit with and without bat speed.
-- Checks: RMSE, MAE, 80% interval coverage, sampler diagnostics.
+## 2027 projections
 
-**Known limits**
-- Only hitters with 100+ PA in both seasons count, so players who lost their jobs are missing
-  (survivorship bias).
-- The test weights errors using next-season PA, which would not be known in advance.
-- One test season. The bootstrap resamples hitters, so it does not measure season-to-season variation.
+The model refit on all three season pairs, assuming 500 PA. Shown: the hitters (300+ PA in 2026)
+whose projection moves most when bat speed is added.
 
-**Run**
+**Bat speed raises the projection**
 
-    python3 -m venv .venv && source .venv/bin/activate
-    pip install -r requirements.txt
-    python src/fetch.py
-    python src/model.py
-    python -m pytest
+| Hitter | 2027 ISO (80% interval) | Without bat speed |
+|---|---|---|
+| Vladimir Guerrero Jr. | .149 (.097–.200) | .110 |
+| Garrett Mitchell | .185 (.134–.236) | .148 |
+| Jordan Walker | .213 (.162–.265) | .179 |
+| Henry Bolte | .171 (.119–.223) | .137 |
+| Jo Adell | .186 (.135–.237) | .152 |
 
-## 2. Player evaluation
+**Bat speed lowers the projection**
 
-- [Carson Benge, after the 2026 season](reports/carson-benge-2026.md)
+| Hitter | 2027 ISO (80% interval) | Without bat speed |
+|---|---|---|
+| Luis Arraez | .080 (.028–.130) | .115 |
+| Jacob Wilson | .101 (.049–.152) | .134 |
+| Steven Kwan | .057 (.006–.108) | .089 |
+| Isaac Paredes | .140 (.088–.192) | .169 |
+| Chase Meidroth | .118 (.065–.171) | .141 |
 
-## How this was built
+The intervals are wide: these are shifts in expectation, not confident calls. Hitters who create power
+by pulling fly balls (Paredes is the usual example) are a likely blind spot, because the model does not
+see batted-ball direction.
 
-Written with help from an AI coding assistant (Claude Code).
+## Method
+
+- **Data:** Baseball Savant batter leaderboards, 2023–2026, hitters with 100+ PA. No data files are
+  included in this repository.
+- **Features:** built in SQL ([`sql/season_pairs.sql`](sql/season_pairs.sql)) from season *t* only, to
+  predict season *t+1*.
+- **Baselines:** league average, last season's ISO, and ISO shrunk toward league average by playing time.
+- **Model:** Bayesian hierarchical regression in PyMC with a player effect, and noise that falls as
+  next-season PA rise. Fit with and without bat speed.
+- **Validation:** time-ordered split; shrinkage strength and feature scaling set on training seasons
+  only; interval coverage and sampler diagnostics checked ([full output](results/model_output.txt)).
+
+## Limitations
+
+- Hitters must reach 100 PA in both seasons, so those who lost their jobs are missing (survivorship bias).
+- Test errors are weighted by next-season PA, which is not known in advance.
+- One test season. The bootstrap resamples hitters, not seasons.
+- Bat tracking starts partway through 2023.
+- No park, batted-ball direction, swing length or injury information.
+
+## Next steps
+
+- Add swing length, attack angle and pulled fly-ball rate.
+- Backtest again after 2027.
+- Model playing time, to address survivorship.
+
+## Run it
+
+First download the data yourself: on Baseball Savant's custom batter leaderboard, choose a season,
+a 100 PA minimum and the columns age, PA, ISO and bat speed, then use its CSV download. Save each
+season from 2023 to 2026 as `data/batters_<year>.csv`. Use of that data is subject to
+[MLB's terms](https://www.mlb.com/official-information/terms-of-use).
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python src/model.py     # fit, evaluate and project (about 10 minutes)
+python src/figures.py   # draw charts
+python -m pytest
+```
+
+## Project structure
+
+```
+sql/       season-pair query
+src/       data, model, figures
+tests/     leakage check on the season pairs
+results/   scores, model output, figures
+reports/   player evaluations
+```
+
+## Credits
+
+Data from [Baseball Savant](https://baseballsavant.mlb.com), © MLB Advanced Media. This is an
+independent, non-commercial project, not affiliated with or endorsed by MLB or any club. Built with help from an AI coding
+assistant (Claude Code).

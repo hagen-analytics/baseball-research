@@ -3,3 +3,5 @@ data/
 __pycache__/
 .pytest_cache/
 .DS_Store
+results/test_predictions.csv
+results/projections_2027.csv
